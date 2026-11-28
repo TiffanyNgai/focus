@@ -75,10 +75,7 @@
         day clear mx:5020!
         day cloud cv:coverr-a-beautiful-city-embankment-2675
         day fog cv:coverr-urban-oasis-skyline-beyond-the-trees
-        night rain mx:4331
-        night rain mx:4332
-        night fog mx:9678
-        day snow winter mx:3323`),
+        night fog mx:9678`),
     },
     nature: {
       photos: parse(`
