@@ -897,17 +897,6 @@ body.zen .zen-hint.show { opacity: 1; }
   .room .seat .who-tag { display: none; } /* the dock sits where these would be; the lounge lists names */
 }
 
-/* ---------- grouped character picker ---------- */
-.char-group {
-  grid-column: 1 / -1;
-  margin: 10px 0 2px;
-  font-size: .64rem;
-  letter-spacing: .18em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-.chars > .char-group:first-of-type { margin-top: 4px; }
-
 /* how a finished session felt, in the day list */
 #dayList .face { font-size: .9rem; line-height: 1; flex: none; filter: saturate(.9); }
 .mini.primary { background: rgba(255, 255, 255, .92); color: #131a2c; border-color: transparent; }

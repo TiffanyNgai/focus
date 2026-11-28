@@ -664,10 +664,7 @@
         const others = Avatars.list.filter(c => c.id !== picked);
         setCharacter(others[Math.floor(Math.random() * others.length)].id);
       }, ' random'),
-      ...Avatars.groups.flatMap(g => [
-        el('span', { className: 'char-group', textContent: g.group }),
-        ...g.items.map(ch => tile(ch.name, Avatars.svg(ch), ch.id === picked, () => setCharacter(ch.id))),
-      ]));
+      ...Avatars.list.map(ch => tile(ch.name, Avatars.svg(ch), ch.id === picked, () => setCharacter(ch.id))));
   }
   let charSave = Promise.resolve();
   function setCharacter(id) {
