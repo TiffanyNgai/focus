@@ -1,6 +1,6 @@
 # Focus
 
-A calm focus page: real city or landscape photographs and video clips chosen to match the sun position, weather and season of your city
+A calm focus page: real city, landscape or lounge scenes chosen to match the sun position, weather and season of your city
 (default Waterloo, Canada), with a clock, timer, stopwatch and a calendar of your focus sessions.
 
 Plain HTML/CSS/JS, no build step. Open `index.html` or serve the folder with any static server.
@@ -25,3 +25,14 @@ then apply with `npx wrangler d1 execute focus --remote --file=migrations/<file>
 
 To test locally: `npx wrangler d1 execute focus --local --file=schema.sql`, then `npx wrangler dev` in `worker/`,
 serve the site on port 4173, and open `http://localhost:4173/?api=http://localhost:8787`.
+
+## What is in it
+
+- **Backdrop**: city photos and footage, landscape photos and footage, or a drawn lounge room.
+  The scene follows the real sun, weather and season where you are, and changes every 15 minutes.
+  Video comes from Coverr and Mixkit and plays slower than life; photos come from Unsplash.
+- **Sessions**: before you start you say what you are working on and how you feel; afterwards you
+  confirm what it was and how it went. Sessions can be renamed or removed later, never added by hand.
+- **Ambient sound**: rain, ocean, forest, café, fireplace or night, looped with a crossfade.
+- **Export**: every logged session as an .ics calendar file.
+- **Shortcuts**: Space start/pause · F full screen · Z clock only · S settings · T view · M sound · V video · H hyperfocus.

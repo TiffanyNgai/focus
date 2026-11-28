@@ -9,6 +9,7 @@
     showClock: true, showDate: true, showTimer: true, showStopwatch: true,
     hour12: false, seconds: true, unit: 'c', alarm: 'gentle', timerMin: 30, view: 'city', motion: true,
     sound: true, hyperfocus: false, askStatus: true,
+    ambient: 'off', ambientVol: 45, autoPause: false, lastTask: 'Work',
     city: { name: 'Waterloo', region: 'Ontario, Canada', lat: 43.4643, lon: -80.5204 },
   }, store.get('focus.settings', {}));
   if (!settings.v) { if (settings.timerMin === 25) settings.timerMin = 30; settings.v = 2; } // presets changed to 15 / 30 / 60
@@ -46,7 +47,9 @@
     $('#optSeconds').checked = settings.seconds;
     $('#optHour').value = settings.hour12 ? '12' : '24';
     $('#optUnit').value = settings.unit;
-    $('#optLandscape').checked = settings.view === 'nature';
+    $('#optView').value = settings.view;
+    $('#optAutoPause').checked = settings.autoPause;
+    $('#ambientVol').value = settings.ambientVol;
     $('#optAlarm').value = settings.alarm;
     $('#optMotion').checked = settings.motion;
     $('#optSound').checked = settings.sound;
@@ -66,17 +69,23 @@
   bindToggle('#optClock', 'showClock'); bindToggle('#optTimer', 'showTimer'); bindToggle('#optStopwatch', 'showStopwatch');
   bindToggle('#optDate', 'showDate'); bindToggle('#optSeconds', 'seconds');
   $('#optHour').addEventListener('change', e => { settings.hour12 = e.target.value === '12'; saveSettings(); tick(); });
-  $('#optLandscape').addEventListener('change', e => setView(e.target.checked ? 'nature' : 'city'));
+  $('#optView').addEventListener('change', e => setView(e.target.value));
+  $('#optAutoPause').addEventListener('change', e => { settings.autoPause = e.target.checked; saveSettings(); });
   $('#optMotion').addEventListener('change', e => setMotion(e.target.checked));
   $('#optSound').addEventListener('change', e => setSound(e.target.checked));
   $('#optHyper').addEventListener('change', e => setHyper(e.target.checked));
   $('#optAsk').addEventListener('change', e => { settings.askStatus = e.target.checked; saveSettings(); });
   $('#optAlarm').addEventListener('change', e => { settings.alarm = e.target.value; saveSettings(); playAlarm(); });
   $('#viewSeg').addEventListener('click', e => { if (e.target.dataset.view) setView(e.target.dataset.view); });
-  function pushScene() { Scene.set({ view: settings.view, motion: settings.motion }); }
+  function pushScene() { Scene.set({ view: settings.view, motion: settings.motion }); renderRoom(); }
 
   // one place per setting, so the settings panel, the top toggle and the keys all stay in step
-  function setView(v) { settings.view = v; saveSettings(); applyVisibility(); pushScene(); toast(v === 'nature' ? 'Landscape view' : 'City view'); }
+  const VIEWS = ['city', 'nature', 'lounge'];
+  const VIEW_NAME = { city: 'City view', nature: 'Landscape view', lounge: 'Lounge view' };
+  function setView(v) {
+    if (!VIEWS.includes(v)) return;
+    settings.view = v; saveSettings(); applyVisibility(); pushScene(); toast(VIEW_NAME[v]);
+  }
   function setMotion(on) { settings.motion = on; saveSettings(); applyVisibility(); pushScene(); toast(on ? 'Moving video on' : 'Moving video off'); }
   function setSound(on) { settings.sound = on; saveSettings(); applyVisibility(); toast(on ? 'Sound effects on' : 'Sound effects off'); }
   function setHyper(on) {
@@ -88,7 +97,7 @@
 
   // ---------- runs (timer + stopwatch share this) ----------
   function makeRun(key) {
-    const s = store.get(key, { acc: 0, at: null, first: null, last: null, status: null });
+    const s = store.get(key, { acc: 0, at: null, first: null, last: null, status: null, mood: null });
     const save = () => store.set(key, s);
     return {
       get running() { return s.at != null; },
@@ -96,11 +105,13 @@
       get first() { return s.first; },
       get last() { return s.at != null ? Date.now() : s.last; },
       get status() { return s.status || null; },
+      get mood() { return s.mood || null; },
       elapsed() { return s.acc + (s.at != null ? Date.now() - s.at : 0); },
       setStatus(text) { s.status = text || null; save(); },
+      setMood(m) { s.mood = m || null; save(); },
       start() { if (s.first == null) { s.first = Date.now(); noteSessionStart(s.first); } s.at = Date.now(); save(); },
       pause() { s.acc = this.elapsed(); s.at = null; s.last = Date.now(); save(); },
-      reset() { s.acc = 0; s.at = null; s.first = null; s.last = null; s.status = null; save(); },
+      reset() { s.acc = 0; s.at = null; s.first = null; s.last = null; s.status = null; s.mood = null; save(); },
     };
   }
   const timer = makeRun('focus.run.timer');
@@ -120,9 +131,9 @@
 
   function finish(run, source, capMs) {
     const ms = capMs != null ? Math.min(run.elapsed(), capMs) : run.elapsed();
-    const start = run.first, end = run.last || Date.now();
+    const start = run.first, end = run.last || Date.now(), task = run.status, mood = run.mood;
     run.reset();
-    if (ms >= 1000) askTask({ ms, start, end, source });
+    if (ms >= 1000) askTask({ ms, start, end, source, task, mood });
     tick();
     checkInbox(); // a finished session releases cheers that were held for it
   }
@@ -139,13 +150,50 @@
   // ---------- session status: asked when a fresh timer or stopwatch starts ----------
   const cleanStatus = v => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
   const statusDialog = $('#statusDialog');
-  let pendingStart = null;
+  const QUICK = ['Work', 'Study', 'Reading', 'Writing', 'Code', 'Admin'];
+  const MOODS = [['low', '\u{1F614}', 'Not feeling it'], ['ok', '\u{1F642}', 'Okay'], ['eager', '\u{1F929}', 'Eager']];
+  const RATES = [['poor', '\u{1F615}', 'Not great'], ['fine', '\u{1F642}', 'Fine'], ['great', '\u{1F604}', 'Great']];
+  let pendingStart = null, pendingMood = 'ok', pendingRate = 'fine';
+
+  // one row of emoji buttons; the chosen one stays marked
+  function renderFaces(box, list, value, onPick) {
+    box.replaceChildren(...list.map(([id, emoji, label]) => {
+      const b = el('button', { type: 'button', className: 'mood' + (id === value ? ' on' : '') },
+        el('em', { textContent: emoji }), el('span', { textContent: label }));
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(id === value));
+      b.addEventListener('click', () => onPick(id));
+      return b;
+    }));
+  }
+  function renderChips() {
+    const input = $('#statusInput');
+    const recent = [...new Set(sessions.slice().reverse().map(x => x.task))]
+      .filter(t => t && !QUICK.some(q => q.toLowerCase() === t.toLowerCase())).slice(0, 3);
+    const mark = () => $('#taskChips').querySelectorAll('button')
+      .forEach(b => b.classList.toggle('on', b.textContent.toLowerCase() === input.value.trim().toLowerCase()));
+    $('#taskChips').replaceChildren(...[...QUICK, ...recent].map(name => {
+      const b = el('button', { type: 'button', className: 'chip-btn', textContent: name });
+      b.addEventListener('click', () => { input.value = name; mark(); });
+      return b;
+    }));
+    input.oninput = mark;
+    mark();
+  }
+  const drawMoods = () => renderFaces($('#moodPick'), MOODS, pendingMood, m => { pendingMood = m; drawMoods(); });
+  const drawRates = () => renderFaces($('#ratePick'), RATES, pendingRate, r => { pendingRate = r; drawRates(); });
+
   function beginRun(run, after) {
-    if (run.started || !settings.askStatus) { run.start(); if (after) after(); tick(); return; } // resuming keeps the old status
+    if (run.started || !settings.askStatus) { run.start(); if (after) after(); tick(); return; } // resuming keeps what it was
     pendingStart = { run, after };
-    $('#statusInput').value = '';
+    pendingMood = 'ok';
+    const input = $('#statusInput');
+    input.value = 'Work'; // always the same starting point; recent ones are a tap away as chips
+    renderChips();
+    drawMoods();
     statusDialog.showModal();
-    $('#statusInput').focus();
+    input.focus();
+    input.select(); // the default is selected, so typing replaces it without deleting anything
   }
   statusDialog.addEventListener('close', () => { pendingStart = null; }); // Esc or Cancel: nothing starts
   $('#statusCancel').addEventListener('click', () => statusDialog.close());
@@ -153,8 +201,11 @@
     e.preventDefault();
     const p = pendingStart;
     if (!p) return;
+    const task = cleanStatus($('#statusInput').value);
     statusDialog.close();
-    p.run.setStatus(cleanStatus($('#statusInput').value));
+    p.run.setStatus(task);
+    p.run.setMood(pendingMood);
+    settings.lastTask = task || 'Work'; saveSettings();
     p.run.start();
     if (p.after) p.after();
     tick();
@@ -269,7 +320,9 @@
     if (!pending) return;
     $('#logTitle').textContent = `${fmtDur(pending.ms)} of focus`;
     $('#logMeta').textContent = `${fmtTime(pending.start)} – ${fmtTime(pending.end)} · ${pending.source}`;
-    $('#logTask').value = '';
+    $('#logTask').value = pending.task || ''; // what you said you were working on, yours to change
+    pendingRate = 'fine';
+    drawRates();
     const recent = [...new Set(sessions.slice().reverse().map(s => s.task))].slice(0, 8);
     $('#recentTasks').replaceChildren(...recent.map(t => Object.assign(document.createElement('option'), { value: t })));
     logDialog.showModal();
@@ -278,7 +331,8 @@
   function closeLog(save) {
     if (save && pending) {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      sessions.push({ id, task: $('#logTask').value.trim() || 'Focus session', ...pending });
+      const { task, ...rest } = pending;
+      sessions.push({ id, ...rest, task: $('#logTask').value.trim() || task || 'Focus session', rating: pendingRate });
       saveSessions();
       queueSync({ add: [id] });
       if ($('#calDialog').open) renderCal(true);
@@ -291,8 +345,11 @@
   $('#logSkip').addEventListener('click', () => closeLog(false));
   logDialog.addEventListener('cancel', e => e.preventDefault()); // Esc shouldn't silently drop a session
 
+  const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5Z"/><path d="M14.5 6.5 17.5 9.5"/></svg>';
+
   // ---------- calendar ----------
-  // Sessions only ever come from the timer or stopwatch; they can be removed here but not added or edited.
+  // Sessions only ever come from the timer or stopwatch. Here they can be renamed or removed,
+  // but never added, and their times are never changed.
   const calDialog = $('#calDialog');
   const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   let mode = 'month', selected = dayKey(new Date()), yearShown = new Date().getFullYear();
@@ -397,11 +454,41 @@
         const del = el('button', { className: 'del', textContent: '×', title: 'Remove' });
         del.setAttribute('aria-label', 'Remove session');
         del.addEventListener('click', ask);
+        const ren = el('button', { className: 'edit', title: 'Rename' });
+        ren.innerHTML = PENCIL;
+        ren.setAttribute('aria-label', `Rename “${s.task}”`);
+        ren.addEventListener('click', rename);
+        const face = RATES.find(r => r[0] === s.rating);
+        const kids = [el('span', { className: 'when', textContent: `${fmtTime(s.start)} – ${fmtTime(s.end)}` })];
+        if (face) kids.push(el('span', { className: 'face', textContent: face[1], title: `Went: ${face[2].toLowerCase()}` }));
+        kids.push(el('span', { className: 'task', textContent: s.task, title: s.task }),
+          el('span', { className: 'dur', textContent: fmtDur(s.ms) }), ren, del);
         li.className = '';
-        li.replaceChildren(
-          el('span', { className: 'when', textContent: `${fmtTime(s.start)} – ${fmtTime(s.end)}` }),
-          el('span', { className: 'task', textContent: s.task, title: s.task }),
-          el('span', { className: 'dur', textContent: fmtDur(s.ms) }), del);
+        li.replaceChildren(...kids);
+      };
+      const rename = () => {
+        const input = el('input', { className: 'rename-input', type: 'text', value: s.task, maxLength: 120 });
+        const cancel = el('button', { className: 'mini', textContent: 'Cancel' });
+        const save = el('button', { className: 'mini primary', textContent: 'Save' });
+        const commit = () => {
+          const name = input.value.trim();
+          if (name && name !== s.task) {
+            s.task = name;
+            const row = sessions.find(x => x.id === s.id);
+            if (row) row.task = name;
+            saveSessions(); queueSync({ edit: [s.id] });
+          }
+          renderCal(true);
+        };
+        cancel.addEventListener('click', normal);
+        save.addEventListener('click', commit);
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); normal(); }
+        });
+        li.className = 'renaming';
+        li.replaceChildren(input, cancel, save);
+        input.focus(); input.select();
       };
       const ask = () => { // second step: nothing is removed until this is confirmed
         const cancel = el('button', { className: 'mini', textContent: 'Keep' });
@@ -513,11 +600,12 @@
   }
 
   // Sessions: changes made here are queued, sent, and then the profile's full list replaces the local one.
-  const outbox = store.get('focus.outbox', { add: [], remove: [] });
+  const outbox = store.get('focus.outbox', { add: [], remove: [], edit: [] });
+  outbox.edit = outbox.edit || []; // added when renaming arrived
   let syncing = Promise.resolve();
   function queueSync(change = {}) {
     if (!settings.profile) return;
-    outbox.add.push(...(change.add || [])); outbox.remove.push(...(change.remove || []));
+    outbox.add.push(...(change.add || [])); outbox.remove.push(...(change.remove || [])); outbox.edit.push(...(change.edit || []));
     store.set('focus.outbox', outbox);
     syncing = syncing.then(syncNow);
   }
@@ -526,6 +614,11 @@
     const state = t => { $('#syncState').textContent = t; };
     try {
       for (const id of [...outbox.remove]) { await api('/sessions/' + id, 'DELETE'); outbox.remove.splice(outbox.remove.indexOf(id), 1); }
+      for (const id of [...new Set(outbox.edit)]) {
+        const row = sessions.find(x => x.id === id);
+        if (row) await api('/sessions/' + id, 'PATCH', { task: row.task });
+        outbox.edit = outbox.edit.filter(x => x !== id);
+      }
       const sending = sessions.filter(s => outbox.add.includes(s.id));
       if (sending.length) await api('/sessions', 'POST', { sessions: sending });
       outbox.add = outbox.add.filter(id => !sending.some(s => s.id === id));
@@ -571,7 +664,10 @@
         const others = Avatars.list.filter(c => c.id !== picked);
         setCharacter(others[Math.floor(Math.random() * others.length)].id);
       }, ' random'),
-      ...Avatars.list.map(ch => tile(ch.name, Avatars.svg(ch), ch.id === picked, () => setCharacter(ch.id))));
+      ...Avatars.groups.flatMap(g => [
+        el('span', { className: 'char-group', textContent: g.group }),
+        ...g.items.map(ch => tile(ch.name, Avatars.svg(ch), ch.id === picked, () => setCharacter(ch.id))),
+      ]));
   }
   let charSave = Promise.resolve();
   function setCharacter(id) {
@@ -631,7 +727,7 @@
   });
   $('#profSignOut').addEventListener('click', () => {
     settings.profile = null; saveSettings();
-    outbox.add = []; outbox.remove = []; store.set('focus.outbox', outbox);
+    outbox.add = []; outbox.remove = []; outbox.edit = []; store.set('focus.outbox', outbox);
     renderProfile(); beat();
     $('#profMsg').textContent = 'Signed out. Your log stays in your profile, and a copy stays on this device.';
   });
@@ -646,7 +742,7 @@
         : await api('/presence?client=' + clientId);
       lastSnap.self = focusing;
     } catch { lastSnap = null; }
-    renderTogether(); renderLounge();
+    renderTogether(); renderLounge(); renderRoom();
   }
   function renderTogether() {
     const chip = $('#together'), s = lastSnap;
@@ -678,9 +774,17 @@
   // ---------- lounge: a table where everyone focusing right now sits ----------
   // Seats fill in the order people started. Anyone after the sixth waits in line.
   const CHEERS = {
-    hello: { label: 'Hello!!', line: 'says hello!!' },
-    luck: { label: 'Good luck to your work', line: 'says good luck to your work' },
-    gotThis: { label: 'You got this!!', line: 'says you got this!!' },
+    hello: { label: 'Hello!', line: 'says hello' },
+    luck: { label: 'Good luck with your work', line: 'wishes you good luck with your work' },
+    gotThis: { label: 'You’ve got this!', line: 'says you’ve got this' },
+    keepGoing: { label: 'Keep going!', line: 'says keep going' },
+    niceWork: { label: 'Nice work!', line: 'says nice work' },
+    together: { label: 'Focusing with you', line: 'is focusing with you' },
+  };
+  const REACTIONS = [['up', '\u{1F44D}'], ['heart', '\u{2764}\u{FE0F}'], ['smile', '\u{1F60A}'], ['hands', '\u{1F64C}']];
+  const reactLine = kind => {
+    const r = REACTIONS.find(([id]) => 're_' + id === kind);
+    return r ? `replied ${r[1]}` : null;
   };
   const SEAT_X = [8.5, 25, 41.5, 58, 74.5, 91]; // six chairs along the table, left offset in %
   let loungeSig = '', seatedBefore = new Set();
@@ -692,7 +796,7 @@
     const focusing = timer.running || sw.running;
     try { lastSnap = await api('/presence?client=' + clientId); lastSnap.self = focusing; }
     catch { lastSnap = null; }
-    renderTogether(); renderLounge();
+    renderTogether(); renderLounge(); renderRoom();
   }
   setInterval(() => { if (loungeDialog.open) loadPresence(); }, 6000);
 
@@ -785,15 +889,19 @@
     return seat;
   }
 
+  function renderCheerPick() {
+    $('#cheerPick').replaceChildren(...Object.entries(CHEERS).map(([kind, c]) => {
+      const b = el('button', { type: 'button', className: 'mini', textContent: c.label });
+      b.addEventListener('click', () => { if (cheerTo) sendCheer(kind); });
+      return b;
+    }));
+  }
   function openCheer(name) {
     cheerTo = name;
     $('#cheerTo').textContent = `Send ${name} a cheer`;
     $('#cheerBar').hidden = false;
   }
-  $('#cheerBar').addEventListener('click', e => {
-    if (e.target.id === 'cheerCancel') { cheerTo = null; $('#cheerBar').hidden = true; return; }
-    if (e.target.dataset.cheer && cheerTo) sendCheer(e.target.dataset.cheer);
-  });
+  $('#cheerCancel').addEventListener('click', () => { cheerTo = null; $('#cheerBar').hidden = true; });
   async function sendCheer(kind) {
     const to = cheerTo;
     cheerTo = null; $('#cheerBar').hidden = true;
@@ -807,12 +915,13 @@
   function renderSent() {
     $('#loungeLog').replaceChildren(...sentLog.map(s => el('li', {},
       el('span', { className: 'when', textContent: fmtWhen(s.at) }),
-      el('span', { textContent: `Sent to ${s.to}: “${CHEERS[s.kind].label}”` }))));
+      el('span', { textContent: `Sent to ${s.to}: “${CHEERS[s.kind] ? CHEERS[s.kind].label : s.kind}”` }))));
   }
   $('#openLounge').addEventListener('click', () => {
     cheerTo = null; $('#cheerBar').hidden = true;
     $('#loungePick').hidden = true; $('#mineChange').textContent = 'Change'; $('#mineChange').setAttribute('aria-expanded', 'false');
     loungeSig = ''; seatedBefore = new Set();
+    renderCheerPick();
     renderDecor();
     loungeDialog.showModal();
     renderSent(); loadPresence();
@@ -842,35 +951,247 @@
   setInterval(checkInbox, 15000);
 
   // send time of a cheer; held ones can be from yesterday, so those get the day too
-  const fmtWhen = at => dayKey(new Date(at)) === dayKey(new Date()) ? fmtTime(at)
-    : `${new Date(at).toLocaleDateString([], { weekday: 'short' })} ${fmtTime(at)}`;
+  function fmtWhen(at) {
+    const d = new Date(at), today = new Date();
+    if (dayKey(d) === dayKey(today)) return fmtTime(at);
+    const days = Math.round((today - d) / 864e5);
+    const day = days < 7 ? d.toLocaleDateString([], { weekday: 'short' })
+      : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return `${day} ${fmtTime(at)}`;
+  }
   function showNote(m) {
     shownNotes.add(m.id);
     const art = el('span', { className: 'note-av' });
     art.innerHTML = Avatars.svg(Avatars.resolve(m.character, m.from));
     const x = el('button', { className: 'icon note-x', textContent: '×' });
     x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss');
-    const card = el('div', { className: 'notice', role: 'status' }, art,
-      el('div', { className: 'note-text' },
-        el('b', { textContent: `${m.from} ${CHEERS[m.kind] ? CHEERS[m.kind].line : 'says hi'}` }),
-        el('time', { textContent: fmtWhen(m.at), dateTime: new Date(m.at).toISOString() })),
-      x);
+    const reply = reactLine(m.kind); // a reply to something you sent: no reply button on a reply
+    const text = el('div', { className: 'note-text' },
+      el('b', { textContent: `${m.from} ${reply || (CHEERS[m.kind] ? CHEERS[m.kind].line : 'says hi')}` }),
+      el('time', { textContent: fmtWhen(m.at), dateTime: new Date(m.at).toISOString() }));
+    if (!reply && settings.profile) {
+      const row = el('div', { className: 'note-react' });
+      REACTIONS.forEach(([id, emoji]) => {
+        const b = el('button', { type: 'button', textContent: emoji, title: `Reply ${emoji}` });
+        b.setAttribute('aria-label', `Reply ${emoji} to ${m.from}`);
+        b.addEventListener('click', async () => {
+          row.replaceChildren(el('span', { className: 'done', textContent: `Sent ${emoji}` }));
+          try { await api(`/messages/${m.id}/react`, 'POST', { reaction: id }); }
+          catch (err) { row.replaceChildren(el('span', { className: 'done', textContent: err.message })); }
+        });
+        row.append(b);
+      });
+      text.append(row);
+    }
+    const card = el('div', { className: 'notice', role: 'status' }, art, text, x);
     x.addEventListener('click', () => card.remove());
     const box = $('#notices');
     box.prepend(card);
     while (box.children.length > 6) box.lastElementChild.remove();
   }
 
+  // ---------- the lounge, used as the backdrop ----------
+  // Ambience only: nobody is clickable here, and nobody's status line is shown. The dialog is where you join in.
+  let roomSig = '';
+  function renderRoom() {
+    const box = $('#roomBg'), on = settings.view === 'lounge';
+    box.hidden = !on;
+    if (!on) { roomSig = ''; return; }
+    const scene = box.querySelector('.room-scene');
+    const s = lastSnap || { people: [], guests: 0 };
+    const all = [...(s.people || []), ...Array.from({ length: s.guests || 0 }, (_, i) => ({ guest: true, n: i }))];
+    const seats = Math.max(4, Math.min(9, Math.round(window.innerWidth / 200)));
+    const h = new Date().getHours();
+    const sky = h >= 8 && h < 17 ? 'day' : (h >= 17 && h < 20) || (h >= 6 && h < 8) ? 'dusk' : 'night';
+    const sig = JSON.stringify([all.slice(0, seats), seats, sky]);
+    if (sig === roomSig) return; // nothing changed: leave the room alone so it stays still
+    roomSig = sig;
+    scene.dataset.sky = sky;
+    scene.replaceChildren(decor());
+    for (let i = 0; i < seats; i++) {
+      const p = all[i];
+      const seat = el('div', { className: 'seat' }, el('span', { className: 'chair' }));
+      seat.style.left = ((i + .5) / seats * 100).toFixed(2) + '%';
+      seat.style.setProperty('--d', (i * -.7) + 's');
+      if (!p) { seat.classList.add('empty'); scene.append(seat); continue; }
+      scene.append(seatContent(seat, { ...p, status: null }, false));
+    }
+    scene.append(el('div', { className: 'lounge-table' }));
+  }
+  window.addEventListener('resize', () => { roomSig = ''; renderRoom(); });
+  setInterval(() => renderRoom(), 60000);
+
+  // ---------- ambient sound ----------
+  // Two copies of the same loop, crossfaded, so the seam never clicks.
+  const AMBIENCE = [
+    ['off', 'Off', null],
+    ['rain', 'Rain', 'https://assets.mixkit.co/active_storage/sfx/2394/2394-preview.mp3'],
+    ['ocean', 'Ocean', 'https://assets.mixkit.co/active_storage/sfx/1206/1206-preview.mp3'],
+    ['forest', 'Forest', 'https://assets.mixkit.co/active_storage/sfx/1213/1213-preview.mp3'],
+    ['cafe', 'Café', 'https://assets.mixkit.co/active_storage/sfx/444/444-preview.mp3'],
+    ['fire', 'Fireplace', 'https://assets.mixkit.co/active_storage/sfx/1330/1330-preview.mp3'],
+    ['night', 'Night', 'https://assets.mixkit.co/active_storage/sfx/2475/2475-preview.mp3'],
+  ];
+  let ambient = null;
+  const ambientVol = () => Math.min(1, Math.max(0, settings.ambientVol / 100));
+
+  function makeLoop(url) {
+    const FADE = 2;
+    const pair = [new Audio(url), new Audio(url)];
+    pair.forEach(a => { a.preload = 'auto'; a.volume = 0; });
+    let cur = 0, timer = null, dead = false;
+    function fade(a, to, secs) {
+      const from = a.volume, t0 = performance.now();
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / (secs * 1000));
+        a.volume = Math.min(1, Math.max(0, from + (to - from) * k));
+        if (k < 1) requestAnimationFrame(step);
+        else if (to === 0) a.pause();
+      };
+      requestAnimationFrame(step);
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (dead) return;
+      const a = pair[cur], d = a.duration;
+      if (!isFinite(d) || d <= 0) { timer = setTimeout(schedule, 500); return; } // metadata not in yet
+      timer = setTimeout(() => {
+        if (dead) return;
+        const next = pair[1 - cur];
+        next.currentTime = 0; next.volume = 0;
+        next.play().catch(() => {});
+        fade(next, ambientVol(), FADE);
+        fade(a, 0, FADE);
+        cur = 1 - cur;
+        schedule();
+      }, Math.max(400, (d - a.currentTime - FADE) * 1000));
+    }
+    return {
+      async start() {
+        dead = false;
+        try { pair[0].currentTime = 0; await pair[0].play(); } catch { return false; }
+        fade(pair[0], ambientVol(), 1.2);
+        schedule();
+        return true;
+      },
+      setVolume() { pair[cur].volume = ambientVol(); },
+      stop() { dead = true; clearTimeout(timer); pair.forEach(a => fade(a, 0, .5)); },
+    };
+  }
+
+  async function setAmbient(key, quiet) {
+    settings.ambient = key; saveSettings();
+    if (ambient) { ambient.stop(); ambient = null; }
+    renderAmbient();
+    const track = AMBIENCE.find(a => a[0] === key);
+    if (!track || !track[2]) return;
+    const loop = ambient = makeLoop(track[2]);
+    if (await loop.start()) return;
+    if (!quiet) toast('Tap anywhere to let the sound start.'); // the browser wants a click first
+    document.addEventListener('pointerdown', () => { if (ambient === loop) loop.start(); }, { once: true });
+  }
+  function renderAmbient() {
+    $('#ambientPick').replaceChildren(...AMBIENCE.map(([id, label]) => {
+      const on = settings.ambient === id;
+      const b = el('button', { type: 'button', className: 'chip-btn' + (on ? ' on' : ''), textContent: label });
+      b.setAttribute('aria-pressed', String(on));
+      b.addEventListener('click', () => setAmbient(id));
+      return b;
+    }));
+  }
+  $('#ambientVol').addEventListener('input', e => {
+    settings.ambientVol = Number(e.target.value); saveSettings();
+    if (ambient) ambient.setVolume();
+  });
+
+  // ---------- take your log to a calendar ----------
+  const icsText = t => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const icsStamp = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  function icsFold(line) { // calendar files want lines of 75 octets or less
+    const out = [];
+    for (let rest = line; rest.length;) { out.push((out.length ? ' ' : '') + rest.slice(0, 70)); rest = rest.slice(70); }
+    return out.join('\r\n');
+  }
+  function exportIcs() {
+    const msg = $('#exportMsg');
+    if (!sessions.length) { msg.textContent = 'Nothing logged yet.'; return; }
+    const stamp = icsStamp(Date.now());
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Focus//Focus sessions//EN', 'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH', 'X-WR-CALNAME:Focus sessions'];
+    for (const x of sessions.slice().sort((a, b) => a.start - b.start)) {
+      const rate = RATES.find(r => r[0] === x.rating), mood = MOODS.find(m => m[0] === x.mood);
+      const desc = [`${fmtDur(x.ms)} of focus`, x.source === 'stopwatch' ? 'Stopwatch' : 'Timer',
+        mood ? `Started: ${mood[2].toLowerCase()}` : null, rate ? `Went: ${rate[2].toLowerCase()}` : null].filter(Boolean).join(' · ');
+      lines.push('BEGIN:VEVENT', `UID:${x.id}@focus.local`, `DTSTAMP:${stamp}`,
+        `DTSTART:${icsStamp(x.start)}`, `DTEND:${icsStamp(x.end)}`,
+        icsFold(`SUMMARY:${icsText(x.task)}`), icsFold(`DESCRIPTION:${icsText(desc)}`), 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }));
+    const a = el('a', { href: url, download: `focus-sessions-${dayKey(new Date())}.ics` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    msg.textContent = `${sessions.length} session${sessions.length === 1 ? '' : 's'} saved to your downloads.`;
+  }
+  $('#exportIcs').addEventListener('click', exportIcs);
+
+  // ---------- pause while this tab is hidden ----------
+  // The browser cannot tell a locked screen from another tab, so this covers both.
+  let heldByHide = [];
+  document.addEventListener('visibilitychange', () => {
+    if (!settings.autoPause) return;
+    if (document.hidden) {
+      heldByHide = [timer, sw].filter(r => r.running);
+      if (heldByHide.length) { heldByHide.forEach(r => r.pause()); tick(); }
+    } else if (heldByHide.length) {
+      heldByHide.forEach(r => r.start());
+      heldByHide = [];
+      tick();
+      toast('Picked up where you left off.');
+    }
+  });
+
   // ---------- keyboard shortcuts: ignored while typing or while a dialog is open ----------
+  function toggleRun() { // space acts on whichever one you are in the middle of
+    if (timer.running) { timer.pause(); tick(); return; }
+    if (sw.running) { sw.pause(); tick(); return; }
+    if (timer.started) { $('#timerToggle').click(); return; }
+    if (sw.started) { $('#swToggle').click(); return; }
+    (settings.showTimer ? $('#timerToggle') : $('#swToggle')).click();
+  }
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => toast('Full screen is not available here.'));
+  }
+  let zen = false;
+  function setZen(on) {
+    zen = on;
+    document.body.classList.toggle('zen', on);
+    const hint = $('#zenHint');
+    hint.classList.toggle('show', on);
+    if (on) setTimeout(() => hint.classList.remove('show'), 4000);
+  }
   document.addEventListener('keydown', e => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return;
     if (document.querySelector('dialog[open]')) return;
-    const act = { s: openSettings, t: () => setView(settings.view === 'nature' ? 'city' : 'nature'),
-      m: () => setSound(!settings.sound), v: () => setMotion(!settings.motion), h: () => setHyper(!settings.hyperfocus) }[e.key.toLowerCase()];
+    if (e.key === 'Escape' && zen) { e.preventDefault(); setZen(false); return; }
+    const act = {
+      ' ': toggleRun,
+      f: toggleFullscreen,
+      z: () => setZen(!zen),
+      s: openSettings,
+      t: () => setView(VIEWS[(VIEWS.indexOf(settings.view) + 1) % VIEWS.length]),
+      m: () => setSound(!settings.sound),
+      v: () => setMotion(!settings.motion),
+      h: () => setHyper(!settings.hyperfocus),
+    }[e.key === ' ' ? ' ' : e.key.toLowerCase()];
     if (act) { e.preventDefault(); act(); }
   });
 
+  renderAmbient();
+  renderRoom();
+  if (settings.ambient && settings.ambient !== 'off') setAmbient(settings.ambient, true);
   applyVisibility();
   queueSync();
   tick();

@@ -11,10 +11,20 @@
 
   // "time weather[,weather] [season,season] id"
   //   time: day | gold (sunrise, sunset) | blue (twilight) | night
+  //   cv:<slug>  a Coverr clip, 1080p, 10-25 seconds — the calm ones
+  //   mx:<id>!   a Mixkit clip whose 1080p file is small enough to stream
+  //   mx:<id>    a Mixkit clip at 720p (used where nothing better covers that weather)
   const parse = list => list.trim().split('\n').map(line => {
     const [t, w, a, b] = line.trim().split(/\s+/);
     return { t, w: w.split(','), s: b ? a.split(',') : null, id: b || a };
   });
+  function videoUrl(id) {
+    if (id.startsWith('cv:')) return `https://cdn.coverr.co/videos/${id.slice(3)}/1080p.mp4`;
+    const mx = id.replace(/^mx:/, '');
+    return mx.endsWith('!')
+      ? `https://assets.mixkit.co/videos/${mx.slice(0, -1)}/${mx.slice(0, -1)}-1080.mp4`
+      : `https://assets.mixkit.co/videos/${mx}/${mx}-720.mp4`;
+  }
 
   const MEDIA = {
     city: {
@@ -50,18 +60,25 @@
         night rain 1752486345389-ed3b299f34af
         night snow winter 1763393434899-bd2837aab221`),
       videos: parse(`
-        night clear,cloud 49878
-        night clear,cloud 41161
-        night clear,cloud 34562
-        night rain 4331
-        night rain 4332
-        night fog 9678
-        day snow winter 3323
-        blue clear,cloud 41375
-        blue clear,cloud 49845
-        gold clear 4308
-        day clear,cloud 2034
-        day clear 4000`),
+        night clear,cloud mx:4066!
+        night clear,cloud mx:4183!
+        night clear,cloud mx:4141!
+        night clear mx:4312!
+        night clear,cloud mx:42361!
+        night clear,cloud mx:49875!
+        blue clear,cloud mx:4001!
+        blue clear,cloud mx:41375
+        gold clear,cloud cv:coverr-a-beautiful-sunrise-in-lisbon-4121
+        gold clear,cloud mx:49862!
+        day cloud mx:4400!
+        day clear mx:4086!
+        day clear mx:5020!
+        day cloud cv:coverr-a-beautiful-city-embankment-2675
+        day fog cv:coverr-urban-oasis-skyline-beyond-the-trees
+        night rain mx:4331
+        night rain mx:4332
+        night fog mx:9678
+        day snow winter mx:3323`),
     },
     nature: {
       photos: parse(`
@@ -100,41 +117,74 @@
         night clear winter 1574610758891-5b809b6e6e2e
         night snow,cloud winter 1641743442450-702a2dfee4fa`),
       videos: parse(`
-        day clear summer,spring 5016
-        day clear summer,spring 4078
-        day clear,cloud 1954
-        day clear summer 4366
-        day clear 51791
-        day cloud 4132
-        day cloud summer,spring 41545
-        day clear autumn 9598
-        day clear,cloud autumn 17746
-        day clear autumn 14911
-        day clear winter 4283
-        day rain 22729
-        day rain,fog 22728
-        day fog 47655
-        day fog autumn 35013
-        day fog,cloud winter 3308
-        day snow winter 3352
-        day snow,fog winter 35040
-        gold clear 4119
-        gold clear,cloud 15169
-        gold clear 25163
-        gold clear 5002
-        gold clear summer 40657
-        gold clear winter 28844
-        blue clear 3100
-        blue clear 2168
-        blue clear,cloud 4695
-        blue fog 34841
-        blue clear winter 3350
-        night clear 1704
-        night clear 4148
-        night rain 4422`),
+        day clear cv:coverr-panoramic-view-of-serene-beach-landscape
+        day clear cv:coverr-calm-waves-in-an-ocean-gulf-4513
+        day clear cv:coverr-a-majestic-rock-on-a-beach-9068
+        day clear cv:coverr-crystal-clear-sea-water-894
+        day clear cv:coverr-beautiful-rocky-shoreline-8352
+        day clear cv:coverr-a-road-through-the-hills-6377
+        day clear cv:coverr-rocky-mountains-partially-covered-by-snow-9754
+        day clear cv:coverr-a-trail-in-the-mountains-8373
+        day clear,cloud cv:coverr-mountain-tops-734
+        day cloud cv:coverr-soaring-above-the-clouds-and-mountains
+        day cloud cv:coverr-tropical-coastline-7966
+        day cloud cv:coverr-scenic-mountains-and-sea-3027
+        day cloud cv:coverr-a-tropical-beach-681
+        day cloud,snow winter cv:coverr-remnants-of-snow-on-mountains-6750
+        day fog cv:coverr-above-a-misty-forest-518
+        day clear mx:2896!
+        day clear mx:2897!
+        day clear mx:1565!
+        day clear mx:2891!
+        day clear mx:2890!
+        day clear mx:2900!
+        day clear mx:50276!
+        day clear mx:4234!
+        day clear mx:51495!
+        day clear mx:50150!
+        day clear mx:2903!
+        day clear mx:50148!
+        day clear mx:2902!
+        day clear mx:5019!
+        day clear winter mx:51679!
+        day cloud mx:2906!
+        day cloud mx:2875!
+        day cloud mx:2893!
+        day cloud mx:51498!
+        day cloud mx:44485!
+        day cloud mx:2907!
+        day cloud autumn mx:4009!
+        day cloud,snow winter mx:4138!
+        day cloud summer mx:51588!
+        day fog mx:44388!
+        day fog autumn mx:2471!
+        day fog,snow winter mx:2472!
+        gold clear autumn cv:coverr-beautiful-valley-at-golden-hour-3055
+        gold clear autumn cv:coverr-beautiful-sunset-valley-2850
+        gold clear cv:coverr-aerial-panning-shot-of-a-beautiful-valley-1114
+        gold clear mx:2645!
+        gold cloud mx:2169!
+        gold clear mx:4119
+        gold clear mx:5002
+        blue clear cv:coverr-palm-tree-landscape-3016
+        blue clear cv:coverr-palm-trees-at-twilight-8442
+        blue clear mx:4358!
+        blue clear mx:3100
+        blue clear winter mx:3350
+        night clear mx:4036!
+        night clear mx:4358!
+        night clear mx:1704
+        night clear mx:4148
+        day rain mx:22729
+        day rain,fog mx:22728
+        day fog mx:47655
+        day snow winter mx:3352
+        day snow,fog winter mx:35040
+        night rain mx:4422`),
     },
   };
 
+  const SLOW = .72; // footage plays slower than life, so nothing in the background hurries you
   const PHASES = ['day', 'gold', 'blue', 'night'];
   const NEAR = { 'clear|cloud': 10, 'cloud|rain': 18, 'cloud|fog': 14, 'cloud|snow': 12, 'fog|rain': 8, 'fog|snow': 8 };
 
@@ -191,23 +241,35 @@
   // ---------- choosing what to show ----------
   function hash(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; }
 
+  // Everything that suits the hour and weather about equally well goes into a pool,
+  // and the pool is rotated every 15 minutes so the same view never sits there all day.
+  const SLOT_MS = 9e5;
   function choose(pool, phase, wx, seas) {
-    const day = Math.floor(Date.now() / 864e5);
-    let best = null, top = -Infinity;
-    for (const p of pool) {
-      let score = [100, 45, 10, 0][Math.abs(PHASES.indexOf(p.t) - PHASES.indexOf(phase))];
-      score += Math.max(...p.w.map(k => k === wx.kind ? 30 : NEAR[[k, wx.kind].sort().join('|')] || 0));
-      if (!p.s) score += 7;
-      else if (p.s.includes(seas)) score += 14;
-      else if (p.s.includes('winter') && !wx.snow) score -= 60; // no snowy scenes in July
-      const fit = score;
-      score += hash(p.id + day) * 5; // rotate between equally good picks from day to day
-      if (score > top) { top = score; best = { ...p, fit }; }
-    }
-    return best;
+    const scored = pool.map(p => {
+      let fit = [100, 45, 10, 0][Math.abs(PHASES.indexOf(p.t) - PHASES.indexOf(phase))];
+      fit += Math.max(...p.w.map(k => k === wx.kind ? 30 : NEAR[[k, wx.kind].sort().join('|')] || 0));
+      if (!p.s) fit += 7;
+      else if (p.s.includes(seas)) fit += 14;
+      else if (p.s.includes('winter') && !wx.snow) fit -= 60; // no snowy scenes in July
+      return { p, fit };
+    }).sort((a, b) => b.fit - a.fit);
+    if (!scored.length) return null;
+    const good = scored.filter(x => x.fit >= scored[0].fit - 20).slice(0, 12);
+    const slot = Math.floor(Date.now() / SLOT_MS) + Math.floor(hash(phase + wx.kind + seas) * 97);
+    const pick = good[slot % good.length];
+    return { ...pick.p, fit: pick.fit };
   }
 
   function update() {
+    if (env.view === 'lounge') { // the room is drawn in the page itself; no photo, no footage, no weather on top
+      layerEls.forEach(l => l.classList.remove('on'));
+      showVideo(null);
+      shown = null;
+      state = null;
+      if (W && H) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); }
+      document.documentElement.style.setProperty('--scrim', .18);
+      return;
+    }
     const e = sunElevation(now(), env.lat, env.lon);
     const phase = e > 6 ? 'day' : e > -1.5 ? 'gold' : e > -8 ? 'blue' : 'night';
     const wx = weather(), seas = season();
@@ -265,10 +327,11 @@
     shownVideo = id;
     videoEl.classList.remove('on');
     if (!id) { setTimeout(() => { if (!shownVideo) { videoEl.removeAttribute('src'); videoEl.load(); } }, 2600); return; }
-    videoEl.src = `https://assets.mixkit.co/videos/${id}/${id}-720.mp4`;
+    videoEl.src = videoUrl(id);
+    videoEl.playbackRate = SLOW; // calmer than real time
     videoEl.play().catch(() => { /* autoplay blocked: the photo stays */ });
   }
-  videoEl.addEventListener('playing', () => { if (shownVideo) videoEl.classList.add('on'); });
+  videoEl.addEventListener('playing', () => { videoEl.playbackRate = SLOW; if (shownVideo) videoEl.classList.add('on'); });
   videoEl.addEventListener('error', () => { videoEl.classList.remove('on'); });
 
   // ---------- weather overlay ----------

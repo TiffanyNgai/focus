@@ -13,6 +13,21 @@
   const collar = (fill, y = 57) => `<path d="M30 ${y + 1}Q40 ${y + 8} 50 ${y + 1}" stroke="${fill}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
   const mouth = (y, w = 3) => `<path d="M${40 - w} ${y}Q40 ${y + 2} ${40 + w} ${y}" stroke="${INK}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
 
+  // a ring of spikes, used for the durian and the hedgehog's back
+  function spiky(cx, cy, rx, ry, n, len, fill, from = 0, to = 1) {
+    const at = (a, k) => `${(cx + Math.cos(a) * rx * k).toFixed(1)} ${(cy + Math.sin(a) * ry * k).toFixed(1)}`;
+    const span = (to - from) * Math.PI * 2, base = from * Math.PI * 2 - Math.PI / 2;
+    let d = 'M' + at(base, 1);
+    for (let i = 0; i < n; i++) {
+      d += 'L' + at(base + span * (i + .5) / n, 1 + len) + 'L' + at(base + span * (i + 1) / n, 1);
+    }
+    return `<path d="${d}Z" fill="${fill}"/>`;
+  }
+  // climbing holds share a bolt and a soft highlight, so the set reads as one family
+  const bolt = (x, y, r = 4) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#2b2730" opacity=".5"/>`
+    + `<circle cx="${x}" cy="${y}" r="${r * .55}" fill="#1b1820"/>`;
+  const gloss = d => `<path d="${d}" fill="#fff" opacity=".22"/>`;
+
   const DRAW = {
     fox: () => shoulders('#c9a24a') + collar('#a8842f')
       + '<path d="M20 31L18 6L37 20Z" fill="#d9733a"/><path d="M60 31L62 6L43 20Z" fill="#d9733a"/>'
@@ -113,14 +128,89 @@
       + '<rect x="24" y="23" width="32" height="24" rx="11" fill="#22314f"/>'
       + '<path d="M28 31Q31 26 37 25.5" stroke="#9fb6e0" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".8"/>'
       + '<circle cx="50" cy="40" r="1.6" fill="#9fb6e0" opacity=".6"/>',
+
+    // ----- fruit and friends -----
+    durian: () => '<path d="M40 9q-2-6 3-7" stroke="#6b5a35" stroke-width="3" fill="none" stroke-linecap="round"/>'
+      + spiky(40, 41, 22, 23, 15, .3, '#7c8a3e')
+      + '<ellipse cx="40" cy="41" rx="21" ry="22" fill="#9aa64c"/>'
+      + '<path d="M27 23q-5 14-4 28M53 23q5 14 4 28" stroke="#7c8a3e" stroke-width="1.8" fill="none" stroke-linecap="round"/>'
+      + eyes(32, 48, 39, 2.6) + mouth(47, 2.4),
+    banana: () => '<path d="M47 12q-3-6 3-8" stroke="#8a6b3a" stroke-width="3" fill="none" stroke-linecap="round"/>'
+      + '<path d="M48 11q15 18 11 39-4 21-24 29-16-13-16-35 0-23 29-33Z" fill="#f2c744"/>'
+      + '<path d="M48 11q-25 12-27 34 0 14 7 24-13-12-13-30 0-24 33-28Z" fill="#dcae2e"/>'
+      + '<path d="M33 78q3 2 6 2" stroke="#8a6b3a" stroke-width="3" fill="none" stroke-linecap="round"/>'
+      + gloss('M44 20q7 10 7 22-1-13-9-21Z')
+      + eyes(33, 49, 44, 2.5) + mouth(52, 2.3),
+    mango: () => '<path d="M45 11q8-7 16-4-3 8-12 9Z" fill="#5f8a4a"/>'
+      + '<path d="M41 13q2-4 5-5" stroke="#4f7a3c" stroke-width="1.6" fill="none" stroke-linecap="round"/>'
+      + '<path d="M40 13c15 0 24 13 24 27 0 17-11 26-24 26s-24-9-24-26c0-14 9-27 24-27Z" fill="#e8a33c"/>'
+      + '<path d="M40 13c10 0 16 6 20 14-6 5-15 7-25 4-5-2-9-4-11-8 4-6 9-10 16-10Z" fill="#dd6f3a"/>'
+      + gloss('M24 29q6-8 14-9-9 5-11 13Z')
+      + eyes(32, 48, 41, 2.6) + mouth(49, 2.4),
+    hedgehog: () => spiky(40, 42, 25, 23, 11, .28, '#5e4e40', .5, 1.5)
+      + '<ellipse cx="40" cy="42" rx="24" ry="22" fill="#6b5a4a"/>'
+      + '<path d="M18 46q6-10 22-10t22 10q-5 15-22 15T18 46Z" fill="#e3d2bb"/>'
+      + eyes(32, 48, 44, 2.4) + '<ellipse cx="40" cy="52" rx="2.8" ry="2" fill="#2b2730"/>',
+
+    // ----- climbing holds: the shapes you actually pull on -----
+    // each keeps its real silhouette: deep incut, thin edge, round dome, narrow rail, finger hole
+    jug: () => '<path d="M12 80q0-38 10-50t18-12q8 0 18 12t10 50Z" fill="#3f78b5"/>'
+      + '<path d="M19 28q7-9 21-9t21 9q-3 10-21 10t-21-10Z" fill="#28527f"/>'
+      + gloss('M25 24q5-7 13-8-8 5-10 11Z')
+      + eyes(31, 49, 46, 2.6) + mouth(54, 2.6),
+    crimp: () => '<path d="M11 80q0-38 9-50h40q9 12 9 50Z" fill="#c4453f"/>'
+      + '<path d="M20 32h40q2 4 3 8H17q1-4 3-8Z" fill="#8f2f2c"/>'
+      + gloss('M24 34h14q-10 2-12 4Z')
+      + eyes(31, 49, 50, 2.4) + mouth(57, 2.3),
+    sloper: () => '<path d="M4 80q4-58 36-58t36 58Z" fill="#e0a13c"/>'
+      + '<path d="M4 80q1-14 4-25 33-10 64 0 3 11 4 25Z" fill="#c4842c" opacity=".45"/>'
+      + gloss('M17 44q9-16 22-17-14 7-18 22Z')
+      + eyes(31, 49, 46, 2.6) + mouth(54, 2.6),
+    pinch: () => '<path d="M17 80q0-18 6-26l5 3v23Z" fill="#487b53"/>'
+      + '<path d="M63 80q0-18-6-26l-5 3v23Z" fill="#487b53"/>'
+      + '<path d="M27 80V24q0-10 13-10t13 10v56Z" fill="#5f9a6b"/>'
+      + '<path d="M27 28q5-6 13-6t13 6v7q-5-5-13-5t-13 5Z" fill="#487b53"/>'
+      + eyes(34, 46, 46, 2.3) + mouth(53, 2),
+    pocket: () => '<path d="M8 80q0-52 32-52t32 52Z" fill="#8f6bb5"/>'
+      + gloss('M18 48q8-15 19-17-13 7-15 20Z')
+      + eyes(31, 49, 42, 2.5)
+      + '<ellipse cx="40" cy="56" rx="9" ry="7" fill="#5e4580"/>'
+      + '<ellipse cx="40" cy="55" rx="6.5" ry="5" fill="#271c36"/>',
+    chalkbag: () => '<path d="M16 22q11-6 24-6t24 6l-3 12v24q0 10-21 10t-21-10V34Z" fill="#c9705a"/>'
+      + '<path d="M19 33q9 5 21 5t21-5v6q-9 5-21 5t-21-5Z" fill="#a8523f"/>'
+      + '<ellipse cx="40" cy="21" rx="23" ry="6" fill="#efe6d8"/>'
+      + '<path d="M12 26q5-7 11-6M68 26q-5-7-11-6" stroke="#8a6f5a" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
+      + eyes(31, 49, 50, 2.4) + mouth(57, 2.2),
+    shoe: () => '<path d="M8 66q1-11 8-19 9-11 23-17 11-5 17 3t2 24q-1 6-3 9Z" fill="#2f5e92"/>'
+      + '<path d="M8 66q0-6 2-11 26 8 48 1-1 6-3 10Z" fill="#c4453f"/>'
+      + '<path d="M30 25q10 4 20 2M25 35q12 5 26 2" stroke="#1f4570" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
+      + gloss('M22 36q8-12 19-16-13 9-15 19Z')
+      + eyes(27, 44, 48, 2.3) + mouth(55, 2.2),
   };
 
-  const CHARS = [
-    ['fox', 'Fox', '#e0803f'], ['bear', 'Bear', '#8a5e3c'], ['cat', 'Cat', '#8e96a3'], ['owl', 'Owl', '#d99a3a'],
-    ['frog', 'Frog', '#6f9f58'], ['panda', 'Panda', '#5a6b7d'], ['penguin', 'Penguin', '#b5524b'], ['raccoon', 'Raccoon', '#4a6a8e'],
-    ['shiba', 'Shiba', '#d99a5b'], ['rabbit', 'Rabbit', '#8f86b8'], ['avocado', 'Avocado', '#7fa04a'], ['mushroom', 'Mushroom', '#b8553f'],
-    ['cactus', 'Cactus', '#5f9a6b'], ['coffee', 'Coffee', '#9a6a45'], ['robot', 'Robot', '#7fe0d0'], ['astronaut', 'Astronaut', '#d9773e'],
-  ].map(([id, name, accent]) => ({ id, name, accent }));
+  // grouped so the picker reads as a tidy set rather than a jumble
+  const GROUPS = [
+    ['Animals', [
+      ['fox', 'Fox', '#e0803f'], ['bear', 'Bear', '#8a5e3c'], ['cat', 'Cat', '#8e96a3'], ['owl', 'Owl', '#d99a3a'],
+      ['frog', 'Frog', '#6f9f58'], ['panda', 'Panda', '#5a6b7d'], ['penguin', 'Penguin', '#b5524b'],
+      ['raccoon', 'Raccoon', '#4a6a8e'], ['shiba', 'Shiba', '#d99a5b'], ['rabbit', 'Rabbit', '#8f86b8'],
+      ['hedgehog', 'Hedgehog', '#7d6a57'],
+    ]],
+    ['Fruit and snacks', [
+      ['banana', 'Banana', '#f2c744'], ['mango', 'Mango', '#e8a33c'], ['durian', 'Durian', '#9aa64c'],
+      ['avocado', 'Avocado', '#7fa04a'], ['mushroom', 'Mushroom', '#b8553f'], ['cactus', 'Cactus', '#5f9a6b'],
+      ['coffee', 'Coffee', '#9a6a45'],
+    ]],
+    ['Bouldering', [
+      ['jug', 'Jug', '#3f78b5'], ['crimp', 'Crimp', '#c4453f'], ['sloper', 'Sloper', '#e0a13c'],
+      ['pinch', 'Pinch', '#5f9a6b'], ['pocket', 'Pocket', '#8f6bb5'], ['chalkbag', 'Chalk bag', '#c9705a'],
+      ['shoe', 'Climbing shoe', '#2f5e92'],
+    ]],
+    ['Out of this world', [
+      ['robot', 'Robot', '#7fe0d0'], ['astronaut', 'Astronaut', '#d9773e'],
+    ]],
+  ].map(([group, rows]) => ({ group, items: rows.map(([id, name, accent]) => ({ id, name, accent, group })) }));
+  const CHARS = GROUPS.flatMap(g => g.items);
 
   const svg = c => `<svg viewBox="0 0 80 80" aria-hidden="true" focusable="false">${(DRAW[c.id] || DRAW.fox)()}</svg>`;
 
@@ -133,5 +223,5 @@
   // the character a person shows: their pick, or a stable default based on their name
   const resolve = (id, name) => CHARS.find(c => c.id === id) || CHARS[hash(name) % CHARS.length];
 
-  window.Avatars = { list: CHARS, resolve, svg, guest: () => GUEST };
+  window.Avatars = { list: CHARS, groups: GROUPS, resolve, svg, guest: () => GUEST };
 })();

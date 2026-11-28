@@ -11,10 +11,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..900&display=swap&text=0123456789%3AAPM">
 <link rel="stylesheet" href="style.css">
-</head>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "bca8ee5409724b8d9b79734531586df0"}'></script><!-- End Cloudflare Web Analytics -->
+</head>
 <body>
-<div id="bg" aria-hidden="true"><div class="layer"></div><div class="layer"></div><video muted loop playsinline preload="auto" disablepictureinpicture></video></div>
+<div id="bg" aria-hidden="true"><div class="layer"></div><div class="layer"></div><video muted loop playsinline preload="auto" disablepictureinpicture></video>
+  <div id="roomBg" class="room" hidden><div class="room-scene lounge-scene"></div></div>
+</div>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div class="shade" aria-hidden="true"></div>
 
@@ -23,6 +25,7 @@
   <div id="viewSeg" class="seg top-seg" role="group" aria-label="Background">
     <button data-view="city" class="on" aria-pressed="true" title="City photos (T)">City</button>
     <button data-view="nature" aria-pressed="false" title="Landscape photos (T)">Landscape</button>
+    <button data-view="lounge" aria-pressed="false" title="The lounge room (T)">Lounge</button>
   </div>
   <span class="grow"></span>
   <div class="together-wrap">
@@ -33,6 +36,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="notices" class="notices" aria-live="polite"></div>
+<p id="zenHint" class="zen-hint">Press Z or Esc to bring everything back</p>
 
 <main class="stage">
   <section id="clock" class="clock">
@@ -96,8 +100,11 @@
   <form id="logForm" method="dialog">
     <h2 id="logTitle">Nice work</h2>
     <p id="logMeta" class="muted"></p>
+    <label class="field" for="logTask">What you worked on</label>
     <input id="logTask" type="text" placeholder="What did you work on?" maxlength="120" autocomplete="off" list="recentTasks">
     <datalist id="recentTasks"></datalist>
+    <p class="field">How did it go?</p>
+    <div id="ratePick" class="moods" role="radiogroup" aria-label="How it went"></div>
     <div class="row end">
       <button type="button" id="logSkip" class="btn">Don't log</button>
       <button type="submit" class="btn primary">Save</button>
@@ -105,12 +112,15 @@
   </form>
 </dialog>
 
-<!-- Session status, asked when a timer or stopwatch starts -->
+<!-- Asked when a timer or stopwatch starts -->
 <dialog id="statusDialog" class="sheet small">
   <form id="statusForm" method="dialog">
-    <h2>What are you working on?</h2>
-    <p class="muted">Optional. It shows next to your character in the lounge. Press Enter to start without one.</p>
-    <input id="statusInput" type="text" placeholder="e.g. Chapter 3 draft" maxlength="60" autocomplete="off">
+    <h2>Before you start</h2>
+    <label class="field" for="statusInput">What are you working on?</label>
+    <input id="statusInput" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+    <div id="taskChips" class="chips" role="group" aria-label="Quick picks"></div>
+    <p class="field">How are you feeling?</p>
+    <div id="moodPick" class="moods" role="radiogroup" aria-label="Mood"></div>
     <div class="row end">
       <button type="button" id="statusCancel" class="btn">Cancel</button>
       <button type="submit" class="btn primary">Start</button>
@@ -137,9 +147,7 @@
   <div id="loungeQueue" class="queue" hidden></div>
   <div id="cheerBar" class="cheer" hidden>
     <span id="cheerTo"></span>
-    <button class="mini" data-cheer="hello">Hello!!</button>
-    <button class="mini" data-cheer="luck">Good luck to your work</button>
-    <button class="mini" data-cheer="gotThis">You got this!!</button>
+    <span id="cheerPick" class="cheer-pick"></span>
     <button class="mini" id="cheerCancel" type="button">Cancel</button>
   </div>
   <p id="loungeNote" class="muted"></p>
@@ -221,6 +229,8 @@
     <input id="optAsk" type="checkbox"></label>
   <label class="opt"><span class="opt-text">Hyperfocus<small>Holds lounge cheers while a timer or stopwatch runs. They arrive when you switch this off or finish the session.</small></span>
     <span class="opt-end"><kbd>H</kbd><input id="optHyper" type="checkbox"></span></label>
+  <label class="opt"><span class="opt-text">Pause when this tab is hidden<small>Pauses on a locked screen or another tab, and picks up when you come back. Paused minutes are not logged.</small></span>
+    <input id="optAutoPause" type="checkbox"></label>
   <label class="opt"><span class="opt-text">Sound effects<small>Timer alarm and other chimes</small></span>
     <span class="opt-end"><kbd>M</kbd><input id="optSound" type="checkbox"></span></label>
   <label class="opt"><span>Timer alarm sound</span>
@@ -231,10 +241,20 @@
   </label>
 
   <h3>Background</h3>
-  <label class="opt"><span class="opt-text">Landscape view<small>Nature photos and footage instead of cities</small></span>
-    <span class="opt-end"><kbd>T</kbd><input id="optLandscape" type="checkbox"></span></label>
+  <label class="opt"><span>View</span>
+    <select id="optView">
+      <option value="city">City</option>
+      <option value="nature">Landscape</option>
+      <option value="lounge">Lounge</option>
+    </select>
+  </label>
   <label class="opt"><span class="opt-text">Moving video<small>Plays footage when it matches the time and weather</small></span>
     <span class="opt-end"><kbd>V</kbd><input id="optMotion" type="checkbox"></span></label>
+  <p class="muted">The scene changes every 15 minutes, following the real sun, weather and season where you are.</p>
+
+  <h3>Ambient sound</h3>
+  <div id="ambientPick" class="chips" role="group" aria-label="Ambient sound"></div>
+  <label class="opt"><span>Volume</span><input id="ambientVol" class="slider" type="range" min="0" max="100" step="5" aria-label="Ambient volume"></label>
 
   <h3>City and weather</h3>
   <form id="cityForm" class="row">
@@ -263,10 +283,18 @@
   <label class="opt"><span>Timer</span><input id="optTimer" type="checkbox"></label>
   <label class="opt"><span>Stopwatch</span><input id="optStopwatch" type="checkbox"></label>
 
+  <h3>Your focus log</h3>
+  <p class="muted">Download every logged session as a calendar file for Google Calendar, Apple Calendar or Outlook. Importing it does not change anything here.</p>
+  <div class="row end"><button id="exportIcs" class="btn" type="button">Export calendar file</button></div>
+  <p id="exportMsg" class="muted" role="status"></p>
+
   <h3>Keyboard shortcuts</h3>
   <dl class="keys">
+    <div><dt><kbd>Space</kbd></dt><dd>Start or pause</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div>
+    <div><dt><kbd>Z</kbd></dt><dd>Clock only — hide everything else</dd></div>
     <div><dt><kbd>S</kbd></dt><dd>Open settings</dd></div>
-    <div><dt><kbd>T</kbd></dt><dd>Switch between city and landscape view</dd></div>
+    <div><dt><kbd>T</kbd></dt><dd>Switch between city, landscape and lounge</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>Turn sound effects on or off</dd></div>
     <div><dt><kbd>V</kbd></dt><dd>Turn moving video on or off</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Turn hyperfocus on or off</dd></div>

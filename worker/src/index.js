@@ -5,8 +5,12 @@ const FRESH_MS = 150_000;       // someone counts as focusing if their browser p
 const MAX_NAMES = 40;
 const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{1,19}$/u; // 2-20 characters
 const CHARACTERS = ['fox', 'bear', 'cat', 'owl', 'frog', 'panda', 'penguin', 'raccoon',
-  'shiba', 'rabbit', 'avocado', 'mushroom', 'cactus', 'coffee', 'robot', 'astronaut'];
-const CHEERS = ['hello', 'luck', 'gotThis']; // the only things anyone can send: no free text
+  'shiba', 'rabbit', 'hedgehog', 'banana', 'mango', 'durian', 'avocado', 'mushroom', 'cactus', 'coffee',
+  'jug', 'crimp', 'sloper', 'pinch', 'pocket', 'chalkbag', 'shoe', 'robot', 'astronaut'];
+const CHEERS = ['hello', 'luck', 'gotThis', 'keepGoing', 'niceWork', 'together']; // the only things anyone can send: no free text
+const REACTIONS = ['up', 'heart', 'smile', 'hands']; // a one-tap reply to a cheer you received
+const MOODS = ['low', 'ok', 'eager'];      // how it felt starting
+const RATINGS = ['poor', 'fine', 'great']; // how it went
 const CHEER_GAP_MS = 10_000;    // same sender to same person: at most one cheer every 10 seconds
 const SEND_WINDOW_MS = 600_000;  // one sender: at most SEND_MAX cheers in 10 minutes, across everyone
 const SEND_MAX = 30;
@@ -31,6 +35,12 @@ function newCode() { // e.g. K7QM-2XHD-9RTB-W4NP (80 bits)
 const newId = () => crypto.randomUUID().replace(/-/g, '');
 
 // Short status line typed when a session starts: one line, 60 characters at most.
+// What someone was working on. Kept to one line so it reads cleanly in a list.
+function cleanTask(v) {
+  const s = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return s || 'Focus session';
+}
+
 function cleanStatus(v) {
   const s = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   return s || null;
@@ -51,8 +61,10 @@ function cleanSession(s) {
   if (!(ms >= 1000 && ms <= 864e5) || !(start > 1.5e12) || !(end >= start) || end > Date.now() + 6e4) return null; // no future entries
   return {
     id: s.id, ms, start, end,
-    task: String(s.task || 'Focus session').slice(0, 120),
+    task: cleanTask(s.task),
     source: s.source === 'stopwatch' ? 'stopwatch' : 'timer',
+    mood: MOODS.includes(s.mood) ? s.mood : null,
+    rating: RATINGS.includes(s.rating) ? s.rating : null,
   };
 }
 
@@ -146,17 +158,29 @@ async function handle(request, env, ctx) {
 
   // ----- sessions -----
   if (path === '/sessions' && method === 'GET') {
-    const { results } = await env.DB.prepare('SELECT id, task, ms, start_at AS "start", end_at AS "end", source FROM sessions WHERE profile = ? ORDER BY start_at').bind(who.key).all();
+    const { results } = await env.DB.prepare('SELECT id, task, ms, start_at AS "start", end_at AS "end", source, mood, rating FROM sessions WHERE profile = ? ORDER BY start_at').bind(who.key).all();
     return json({ sessions: results });
   }
 
   if (path === '/sessions' && method === 'POST') {
     const list = (Array.isArray(body.sessions) ? body.sessions : []).slice(0, 2000).map(cleanSession).filter(Boolean);
-    const stmt = env.DB.prepare('INSERT INTO sessions (profile, id, task, ms, start_at, end_at, source) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile, id) DO NOTHING');
+    const stmt = env.DB.prepare('INSERT INTO sessions (profile, id, task, ms, start_at, end_at, source, mood, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile, id) DO NOTHING');
     for (let i = 0; i < list.length; i += 50) {
-      await env.DB.batch(list.slice(i, i + 50).map(s => stmt.bind(who.key, s.id, s.task, s.ms, s.start, s.end, s.source)));
+      await env.DB.batch(list.slice(i, i + 50).map(s => stmt.bind(who.key, s.id, s.task, s.ms, s.start, s.end, s.source, s.mood, s.rating)));
     }
     return json({ saved: list.length });
+  }
+
+  const edit = path.match(/^\/sessions\/([\w-]{1,40})$/);
+  if (edit && method === 'PATCH') { // rename only: the times of a logged session are never changed
+    const fields = [], binds = [];
+    if ('task' in body) { fields.push('task = ?'); binds.push(cleanTask(body.task)); }
+    if ('rating' in body) { fields.push('rating = ?'); binds.push(RATINGS.includes(body.rating) ? body.rating : null); }
+    if (!fields.length) return json({ error: 'Nothing to change.' }, 400);
+    const r = await env.DB.prepare(`UPDATE sessions SET ${fields.join(', ')} WHERE profile = ? AND id = ?`)
+      .bind(...binds, who.key, edit[1]).run();
+    if (!r.meta.changes) return json({ error: 'That session is not in your log.' }, 404);
+    return json({ ok: true });
   }
 
   const del = path.match(/^\/sessions\/([\w-]{1,40})$/);
@@ -186,6 +210,28 @@ async function handle(request, env, ctx) {
       .bind(newId(), key, who.key, who.name, who.character || null, body.kind, at).run();
     if (Math.random() < .02) ctx.waitUntil(env.DB.prepare('DELETE FROM messages WHERE (delivered = 1 AND created < ?) OR created < ?').bind(at - INBOX_AGE_MS, at - KEEP_READ_MS).run());
     return json({ to: target.name, kind: body.kind, at });
+  }
+
+  // a one-tap reply to a cheer you were sent; it goes back to whoever sent it
+  const react = path.match(/^\/messages\/([\w-]{1,40})\/react$/);
+  if (react && method === 'POST') {
+    if (!REACTIONS.includes(body.reaction)) return json({ error: 'Pick one of the reactions.' }, 400);
+    const msg = await env.DB.prepare('SELECT id, from_key, from_name, reacted FROM messages WHERE id = ? AND to_key = ?')
+      .bind(react[1], who.key).first();
+    if (!msg) return json({ error: 'That cheer is not in your inbox.' }, 404);
+    if (msg.reacted) return json({ error: 'You already replied to that one.' }, 409);
+    if (msg.from_key === who.key) return json({ error: 'That one is yours.' }, 400);
+    const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE from_key = ? AND created > ?')
+      .bind(who.key, Date.now() - SEND_WINDOW_MS).first();
+    if (sent.n >= SEND_MAX) return json({ error: 'That is a lot of replies. Take a short break and try again.' }, 429);
+
+    const at = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE messages SET reacted = 1 WHERE id = ? AND to_key = ?').bind(msg.id, who.key),
+      env.DB.prepare('INSERT INTO messages (id, to_key, from_key, from_name, from_character, kind, created) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(newId(), msg.from_key, who.key, who.name, who.character || null, 're_' + body.reaction, at),
+    ]);
+    return json({ to: msg.from_name, reaction: body.reaction, at });
   }
 
   if (path === '/inbox' && method === 'GET') { // cheers not yet shown to this person
