@@ -348,6 +348,7 @@ input::placeholder { color: var(--ink-faint); }
 }
 .opt input[type="checkbox"] {
   appearance: none;
+  flex: none; /* a long description must not squash the switch */
   width: 38px; height: 22px;
   border-radius: 999px;
   background: rgba(255, 255, 255, .18);
@@ -483,7 +484,7 @@ kbd {
   border: 1px solid var(--line);
   color: var(--ink-soft);
 }
-.opt-text { display: flex; flex-direction: column; padding-right: 12px; }
+.opt-text { display: flex; flex-direction: column; min-width: 0; padding-right: 12px; }
 .opt-text small { font-size: .74rem; line-height: 1.4; color: var(--ink-faint); margin-top: 2px; }
 .opt-end { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .opt-block { padding: 8px 0; font-size: .92rem; }
